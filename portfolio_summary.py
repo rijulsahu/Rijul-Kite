@@ -92,6 +92,14 @@ BONUS_SHARES = ['TVSMNCRPS']
 # Combined set of all symbols to exclude from the F30 portfolio summary
 EXCLUDED: set = set(GOLD_ETF + CASES + F30_NOT_TRACKING + IPO + BONUS_SHARES)
 
+# Chart 2 tuning: nudge equal-weight dotted target line right by this % of x-axis.
+# Example values: 0.01 (1%), 0.02 (2%), 0.03 (3%).
+ALLOCATION_TARGET_LINE_SHIFT_PCT = 0.02
+
+# Chart 3 tuning: x-axis cap for Invested vs Current chart.
+# Set to 62_000.0 or 65_000.0 based on preferred spacing.
+INVESTED_VS_CURRENT_XMAX = 65_000.0
+
 
 def _print_section(title: str, rows: list, show_totals: bool = True) -> None:
     """Print a formatted table section for a group of holdings.
@@ -413,14 +421,18 @@ def plot_allocation_bar(rows: list, title: str) -> None:
     gap_to_target = [target_per_stock - v for v in invested]
 
     bars = ax.barh(symbols, invested, color=colors, edgecolor="white", linewidth=0.5)
-    # Cap x-axis just past the target line — bars rarely exceed target, so
-    # 1.40× of target_per_stock gives enough room for both inline labels
-    # without leaving a wide empty zone to the right of the dotted line.
-    x_max = max(max(invested) * 1.18, target_per_stock * 1.40 if target_per_stock else 1.0)
+    # Keep the axis compact at ₹50K as requested for readability.
+    x_max = 50_000.0
     ax.set_xlim(0, x_max)
 
+    # Nudge marker slightly right so labels (e.g., TVSMOTOR) don't overlap.
+    target_line_x = min(
+        target_per_stock + x_max * ALLOCATION_TARGET_LINE_SHIFT_PCT,
+        x_max * 0.98,
+    )
+
     # Equal-weight target marker
-    ax.axvline(target_per_stock, color="#34495e", linestyle="--", linewidth=1.0,
+    ax.axvline(target_line_x, color="#34495e", linestyle="--", linewidth=1.0,
                label=f"Equal-weight target  {_fmt_inr(target_per_stock)}  ({equal_weight_pct:.1f}%)")
 
     for bar, v, pct, gap in zip(bars, invested, alloc_pct, gap_to_target):
@@ -438,7 +450,7 @@ def plot_allocation_bar(rows: list, title: str) -> None:
         # past the target dotted line so it doesn't crowd the invested label.
         if gap > 0:
             ax.text(
-                target_per_stock + x_max * 0.012,
+                target_line_x + x_max * 0.012,
                 y_mid,
                 f"−{_fmt_inr(gap)}",
                 va="center", ha="left", fontsize=7.5,
@@ -557,13 +569,24 @@ def plot_invested_vs_current(rows: list, title: str) -> None:
     x_min = min(min(invested), min(cur_value)) if invested and cur_value else 0
     x_max = max(max(invested), max(cur_value)) if invested and cur_value else 1
     x_span = (x_max - x_min) or 1
+    x_max_plot = INVESTED_VS_CURRENT_XMAX
+    ax.set_xlim(0, x_max_plot)
     x_off = x_span * 0.012
     for i, (inv, cur, p) in enumerate(zip(invested, cur_value, pnl)):
         pnl_pct = (p / inv * 100) if inv else 0.0
         sign = "+" if pnl_pct >= 0 else ""
         txt_color = "#1f7a3a" if pnl_pct >= 0 else "#b03a2e"
-        x_txt = cur + x_off if pnl_pct >= 0 else cur - x_off
-        ha = "left" if pnl_pct >= 0 else "right"
+        if pnl_pct >= 0:
+            # Keep text inside the axis when marker is close to the right edge.
+            if cur + x_off > x_max_plot * 0.985:
+                x_txt = cur - x_off
+                ha = "right"
+            else:
+                x_txt = cur + x_off
+                ha = "left"
+        else:
+            x_txt = cur - x_off
+            ha = "right"
         ax.text(x_txt, i, f"{sign}{pnl_pct:.1f}%", va="center", ha=ha,
                 fontsize=7.4, fontweight="bold", color=txt_color)
 
