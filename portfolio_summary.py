@@ -94,7 +94,7 @@ EXCLUDED: set = set(GOLD_ETF + CASES + F30_NOT_TRACKING + IPO + BONUS_SHARES)
 
 # Chart 2 tuning: nudge equal-weight dotted target line right by this % of x-axis.
 # Example values: 0.01 (1%), 0.02 (2%), 0.03 (3%).
-ALLOCATION_TARGET_LINE_SHIFT_PCT = 0.02
+ALLOCATION_TARGET_LINE_SHIFT_PCT = 0.01
 
 # Chart 3 tuning: x-axis cap for Invested vs Current chart.
 # Set to 62_000.0 or 65_000.0 based on preferred spacing.
