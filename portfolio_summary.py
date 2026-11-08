@@ -74,7 +74,7 @@ MF_CSV_PATH = os.path.join(os.path.dirname(__file__), "output", "mf.csv")
 SIP_CSV_PATH = os.path.join(os.path.dirname(__file__), "output", "sip.csv")
 
 # Gold ETFs — excluded because they track gold prices, not equity performance
-GOLD_ETF = ['GOLD1', 'GOLDIETF', 'HDFCGOLD', 'SETFGOLD', 'GOLDBEES']
+GOLD_ETF = ['GOLD1', 'GOLDIETF', 'HDFCGOLD', 'SBIGOLD', 'GOLDBEES']
 
 # Smallcase baskets — excluded because they are index/theme instruments, not individual stocks
 CASES = ['TOP100CASE', 'MID150CASE']
@@ -96,8 +96,8 @@ EXCLUDED: set = set(GOLD_ETF + CASES + F30_NOT_TRACKING + IPO + BONUS_SHARES)
 # Example values: 0.01 (1%), 0.02 (2%), 0.03 (3%).
 ALLOCATION_TARGET_LINE_SHIFT_PCT = 0.01
 
-# Chart 3 tuning: x-axis cap for Invested vs Current chart.
-# Set to 62_000.0 or 65_000.0 based on preferred spacing.
+# Chart 3 tuning: minimum x-axis limit for Invested vs Current chart.
+# The chart expands this limit when a holding exceeds it.
 INVESTED_VS_CURRENT_XMAX = 65_000.0
 
 
@@ -422,7 +422,7 @@ def plot_allocation_bar(rows: list, title: str) -> None:
 
     bars = ax.barh(symbols, invested, color=colors, edgecolor="white", linewidth=0.5)
     # Keep the axis compact at ₹50K as requested for readability.
-    x_max = 50_000.0
+    x_max = 62_000.0
     ax.set_xlim(0, x_max)
 
     # Nudge marker slightly right so labels (e.g., TVSMOTOR) don't overlap.
@@ -569,7 +569,10 @@ def plot_invested_vs_current(rows: list, title: str) -> None:
     x_min = min(min(invested), min(cur_value)) if invested and cur_value else 0
     x_max = max(max(invested), max(cur_value)) if invested and cur_value else 1
     x_span = (x_max - x_min) or 1
-    x_max_plot = INVESTED_VS_CURRENT_XMAX
+    x_max_plot = max(
+        INVESTED_VS_CURRENT_XMAX,
+        max(max(invested), max(cur_value)) * 1.12,
+    )
     ax.set_xlim(0, x_max_plot)
     x_off = x_span * 0.012
     for i, (inv, cur, p) in enumerate(zip(invested, cur_value, pnl)):
