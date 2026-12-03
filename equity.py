@@ -21,8 +21,7 @@ The Nifty 50 index (``^NSEI``) is used as the market benchmark when
 computing Jensen's Alpha.  The risk-free rate is fixed at the approximate
 India 10-year G-Sec yield (``RISK_FREE_RATE``).
 
-Author: Rijul Sahu
-Portfolio: https://rijul.cloud
+Author: Rijul Sahu, https://rijul.cloud
 """
 import os
 import yfinance as yf
@@ -186,6 +185,7 @@ def format_holdings(holdings):
     for h in holdings:
         invested = round(h['average_price'] * h['quantity'], 2)
         current_value = round(h['last_price'] * h['quantity'], 2)
+        pnl = round(current_value - invested, 2)
         meta = meta_map[h['tradingsymbol']]
         rows.append({
             'Symbol':     h['tradingsymbol'],
@@ -195,7 +195,7 @@ def format_holdings(holdings):
             'Close':      h['close_price'],
             'Invested':   invested,
             'Cur Value':  current_value,
-            'PnL':        round(h['pnl'], 2),
+            'PnL':        pnl,
             'Day Chg':    round(h['day_change'], 2),
             'Day Chg%':   round(h['day_change_percentage'], 2),
             'Cap':        meta['Cap'],

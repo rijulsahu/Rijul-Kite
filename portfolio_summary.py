@@ -13,7 +13,7 @@ Equity charts (F30 portfolio):
     2. Allocation bar chart — invested amount vs equal-weight target with
        colour-coded distance indicators and a right-side summary panel.
     3. Grouped bar chart — Invested vs Current Value per stock.
-    4. Overview grouped bar — F30 vs excluded holdings (Gold ETFs + Others).
+    4. Gold ETF overview — invested vs current value and return per ETF.
     5. Colour-coded equity details table — all stocks with P&L cells.
     9. Winners & Losers panel — strike rate stats + top-5 winners/losers.
     10. Cap-tier grouped bar — Large / Mid / Small invested vs current value.
@@ -46,8 +46,7 @@ Usage::
 
 The PDF is saved to ``output/portfolio_summary_<DD_Month_YYYY>.pdf``.
 
-Author: Rijul Sahu
-Portfolio: https://rijul.cloud
+Author: Rijul Sahu, https://rijul.cloud
 """
 
 import csv
@@ -75,7 +74,7 @@ MF_CSV_PATH = os.path.join(os.path.dirname(__file__), "output", "mf.csv")
 SIP_CSV_PATH = os.path.join(os.path.dirname(__file__), "output", "sip.csv")
 
 # Gold ETFs — excluded because they track gold prices, not equity performance
-GOLD_ETF = ['GOLD1', 'GOLDIETF', 'HDFCGOLD', 'SETFGOLD', 'GOLDBEES']
+GOLD_ETF = ['GOLD1', 'GOLDIETF', 'HDFCGOLD', 'SBIGOLD', 'GOLDBEES']
 
 # Smallcase baskets — excluded because they are index/theme instruments, not individual stocks
 CASES = ['TOP100CASE', 'MID150CASE']
@@ -84,7 +83,7 @@ CASES = ['TOP100CASE', 'MID150CASE']
 F30_NOT_TRACKING = ['KWIL']
 
 # Stocks received via IPO allotment — not part of the F30 buy-list
-IPO = ['TATATECH']
+IPO = ['TATATECH', 'NSE']
 
 # Bonus shares allotted by the company; cost basis is ₹0 and
 # they will be formally credited to the demat in September 2026
@@ -92,6 +91,14 @@ BONUS_SHARES = ['TVSMNCRPS']
 
 # Combined set of all symbols to exclude from the F30 portfolio summary
 EXCLUDED: set = set(GOLD_ETF + CASES + F30_NOT_TRACKING + IPO + BONUS_SHARES)
+
+# Chart 2 tuning: nudge equal-weight dotted target line right by this % of x-axis.
+# Example values: 0.01 (1%), 0.02 (2%), 0.03 (3%).
+ALLOCATION_TARGET_LINE_SHIFT_PCT = 0.01
+
+# Chart 3 tuning: minimum x-axis limit for Invested vs Current chart.
+# The chart expands this limit when a holding exceeds it.
+INVESTED_VS_CURRENT_XMAX = 75_000.0
 
 
 def _print_section(title: str, rows: list, show_totals: bool = True) -> None:
@@ -148,7 +155,7 @@ def summarize_portfolio(eq_csv_path: str = EQ_CSV_PATH) -> None:
             symbol = row["Symbol"]
             invested = float(row["Invested"]) if row["Invested"] else 0.0
             cur_value = float(row["Cur Value"]) if row["Cur Value"] else 0.0
-            pnl = float(row["PnL"]) if row["PnL"] else 0.0
+            pnl = round(cur_value - invested, 2)
             cap = row.get("Cap") or "Unknown"
             entry = (symbol, invested, cur_value, pnl, cap)
 
@@ -414,14 +421,15 @@ def plot_allocation_bar(rows: list, title: str) -> None:
     gap_to_target = [target_per_stock - v for v in invested]
 
     bars = ax.barh(symbols, invested, color=colors, edgecolor="white", linewidth=0.5)
-    # Cap x-axis just past the target line — bars rarely exceed target, so
-    # 1.40× of target_per_stock gives enough room for both inline labels
-    # without leaving a wide empty zone to the right of the dotted line.
-    x_max = max(max(invested) * 1.18, target_per_stock * 1.40 if target_per_stock else 1.0)
+    # Keep a compact minimum while leaving room for holdings, target and labels.
+    x_max = max(70_000.0, max(invested) * 1.18, target_per_stock * 1.40)
     ax.set_xlim(0, x_max)
 
+    # Keep the marker at the exact equal-weight target on the amount axis.
+    target_line_x = target_per_stock
+
     # Equal-weight target marker
-    ax.axvline(target_per_stock, color="#34495e", linestyle="--", linewidth=1.0,
+    ax.axvline(target_line_x, color="#34495e", linestyle="--", linewidth=1.0,
                label=f"Equal-weight target  {_fmt_inr(target_per_stock)}  ({equal_weight_pct:.1f}%)")
 
     for bar, v, pct, gap in zip(bars, invested, alloc_pct, gap_to_target):
@@ -439,7 +447,7 @@ def plot_allocation_bar(rows: list, title: str) -> None:
         # past the target dotted line so it doesn't crowd the invested label.
         if gap > 0:
             ax.text(
-                target_per_stock + x_max * 0.012,
+                target_line_x + x_max * 0.012,
                 y_mid,
                 f"−{_fmt_inr(gap)}",
                 va="center", ha="left", fontsize=7.5,
@@ -523,10 +531,11 @@ def plot_allocation_bar(rows: list, title: str) -> None:
 
 
 def plot_invested_vs_current(rows: list, title: str) -> None:
-    """Grouped bar chart comparing Invested vs Current Value per stock.
+    """Connected-dot chart comparing Invested vs Current Value per stock.
 
-    The Current Value bar is annotated with the P&L percentage so it is
-    immediately visible whether each holding is up or down and by how much.
+    This is a less cluttered alternative to grouped bars: each row shows
+    Invested and Current Value as two points connected by a thin line.
+    Gain/loss percentage is shown near the Current Value marker.
 
     Args:
         rows: List of (symbol, invested, cur_value, pnl) tuples.
@@ -537,34 +546,61 @@ def plot_invested_vs_current(rows: list, title: str) -> None:
     cur_value = [r[2] for r in rows]
     pnl       = [r[3] for r in rows]
 
-    x = range(len(symbols))
-    width = 0.4
+    # Sort by invested amount so the most meaningful positions appear first.
+    order = sorted(range(len(symbols)), key=lambda i: invested[i], reverse=True)
+    symbols   = [symbols[i] for i in order]
+    invested  = [invested[i] for i in order]
+    cur_value = [cur_value[i] for i in order]
+    pnl       = [pnl[i] for i in order]
 
-    fig, ax = plt.subplots(figsize=(14, 6))
-    ax.bar([i - width / 2 for i in x], invested,  width, label="Invested",      color="#3498db", alpha=0.85)
-    bars_cur = ax.bar([i + width / 2 for i in x], cur_value, width, label="Current Value", color="#9b59b6", alpha=0.85)
+    y = list(range(len(symbols)))
+    fig, ax = plt.subplots(figsize=(13, max(6, len(symbols) * 0.38 + 1.8)))
 
-    # Annotate each Current Value bar with P&L % above the bar
-    y_max = max(max(invested), max(cur_value)) if invested and cur_value else 1
-    offset = y_max * 0.008
-    for bar, inv, p in zip(bars_cur, invested, pnl):
+    for i, (inv, cur, p) in enumerate(zip(invested, cur_value, pnl)):
+        ax.hlines(i, min(inv, cur), max(inv, cur), color="#cfd8dc", linewidth=1.1, zorder=1)
+        ax.scatter(inv, i, s=42, color="#3498db", edgecolor="white", linewidth=0.7, zorder=3)
+        cur_color = "#27ae60" if p >= 0 else "#e74c3c"
+        ax.scatter(cur, i, s=56, color=cur_color, edgecolor="white", linewidth=0.7, zorder=4)
+
+    # Add compact P&L % labels near current-value markers.
+    x_min = min(min(invested), min(cur_value)) if invested and cur_value else 0
+    x_max = max(max(invested), max(cur_value)) if invested and cur_value else 1
+    x_span = (x_max - x_min) or 1
+    x_max_plot = max(
+        INVESTED_VS_CURRENT_XMAX,
+        x_max * 1.12,
+    )
+    ax.set_xlim(0, x_max_plot)
+    x_off = x_span * 0.012
+    for i, (inv, cur, p) in enumerate(zip(invested, cur_value, pnl)):
         pnl_pct = (p / inv * 100) if inv else 0.0
-        sign    = "+" if pnl_pct >= 0 else ""
-        color   = "#1a7a3a" if pnl_pct >= 0 else "#c0392b"
-        # Use the taller of the two bars so the label never overlaps either bar
-        y_pos = max(bar.get_height(), inv) + offset
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            y_pos,
-            f"{sign}{pnl_pct:.1f}%",
-            ha="center", va="bottom", fontsize=7.5, fontweight="bold", color=color,
-        )
+        sign = "+" if pnl_pct >= 0 else ""
+        txt_color = "#1f7a3a" if pnl_pct >= 0 else "#b03a2e"
+        if pnl_pct >= 0:
+            # Keep text inside the axis when marker is close to the right edge.
+            if cur + x_off > x_max_plot * 0.985:
+                x_txt = cur - x_off
+                ha = "right"
+            else:
+                x_txt = cur + x_off
+                ha = "left"
+        else:
+            x_txt = cur - x_off
+            ha = "right"
+        ax.text(x_txt, i, f"{sign}{pnl_pct:.1f}%", va="center", ha=ha,
+                fontsize=7.4, fontweight="bold", color=txt_color)
 
-    ax.set_xticks(list(x))
-    ax.set_xticklabels(symbols, rotation=45, ha="right", fontsize=8)
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(_fmt_inr))
+    ax.set_yticks(y)
+    ax.set_yticklabels(symbols, fontsize=8)
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(_fmt_inr))
+    ax.grid(axis="x", linestyle="--", linewidth=0.6, alpha=0.35)
     ax.set_title(title, fontsize=13, fontweight="bold", pad=12)
-    ax.set_ylabel("Amount (₹)")
+    ax.set_xlabel("Amount (₹)")
+    ax.set_ylabel("Stocks")
+    ax.invert_yaxis()
+    ax.scatter([], [], s=42, color="#3498db", label="Invested")
+    ax.scatter([], [], s=56, color="#27ae60", label="Current Value (Gain)")
+    ax.scatter([], [], s=56, color="#e74c3c", label="Current Value (Loss)")
     ax.legend()
     fig.tight_layout()
 
@@ -736,48 +772,62 @@ def plot_totals_table(f30_rows: list, excluded_rows: list) -> None:
     fig.tight_layout()
 
 
-def plot_summary_overview(f30_rows: list, excluded_rows: list) -> None:
-    """Side-by-side grouped bar chart comparing F30 vs Excluded portfolio totals.
-
-    Shows Invested, Current Value, and P&L for both groups.
+def plot_gold_etf_overview(gold_rows: list) -> None:
+    """Chart 4: Compare invested and current values for each gold ETF.
 
     Args:
-        f30_rows: F30 portfolio rows.
-        excluded_rows: Excluded holdings rows which are not part of the F30 portfolio.
+        gold_rows: Gold ETF rows as (symbol, invested, current value, P&L, ...).
     """
-    def totals(rows):
-        return (
-            sum(r[1] for r in rows),   # invested
-            sum(r[2] for r in rows),   # cur_value
-            sum(r[3] for r in rows),   # pnl
-        )
+    rows = sorted(gold_rows, key=lambda row: row[2], reverse=True)
+    total_invested = sum(row[1] for row in rows)
+    total_current = sum(row[2] for row in rows)
+    total_pnl = sum(row[2] - row[1] for row in rows)
+    total_return = total_pnl / total_invested * 100 if total_invested else 0.0
 
-    f30_inv, f30_cur, f30_pnl         = totals(f30_rows)
-    exc_inv, exc_cur, exc_pnl         = totals(excluded_rows)
+    fig, ax = plt.subplots(figsize=(9, max(3.5, len(rows) * 0.55 + 1.8)))
+    fig.suptitle("Gold ETF Holdings — Invested vs Current Value", fontsize=13, fontweight="bold")
 
-    categories = ["Invested", "Current Value", "P&L"]
-    f30_vals   = [f30_inv, f30_cur, f30_pnl]
-    exc_vals   = [exc_inv, exc_cur, exc_pnl]
+    if not rows:
+        ax.text(0.5, 0.5, "No Gold ETF holdings found", ha="center", va="center", transform=ax.transAxes)
+        ax.set_axis_off()
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        return
 
-    x = range(len(categories))
-    width = 0.35
+    positions = list(range(len(rows)))
+    bar_height = 0.36
+    invested = [row[1] for row in rows]
+    current = [row[2] for row in rows]
+    returns = [(row[2] - row[1]) / row[1] * 100 if row[1] else 0.0 for row in rows]
+    labels = [f"{row[0]}  ({return_pct:+.1f}%)" for row, return_pct in zip(rows, returns)]
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.bar([i - width / 2 for i in x], f30_vals, width, label="F30 Portfolio",     color="#2980b9", alpha=0.9)
-    ax.bar([i + width / 2 for i in x], exc_vals, width, label="GoldETF + Others Holdings", color="#f39c12", alpha=0.9)
-
-    # Annotate bars
-    for i, (fv, ev) in enumerate(zip(f30_vals, exc_vals)):
-        ax.text(i - width / 2, fv + max(f30_vals) * 0.01, _fmt_inr(fv), ha="center", fontsize=9)
-        ax.text(i + width / 2, ev + max(f30_vals) * 0.01, _fmt_inr(ev), ha="center", fontsize=9)
-
-    ax.set_xticks(list(x))
-    ax.set_xticklabels(categories)
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(_fmt_inr))
-    ax.set_title("Portfolio Overview: F30 vs GoldETF + Others Holdings", fontsize=13, fontweight="bold", pad=12)
-    ax.set_ylabel("Amount (₹)")
+    ax.barh(
+        [position - bar_height / 2 for position in positions],
+        invested,
+        bar_height,
+        label="Invested",
+        color="#f9e79f",
+    )
+    ax.barh(
+        [position + bar_height / 2 for position in positions],
+        current,
+        bar_height,
+        label="Current Value",
+        color="#d4ac0d",
+    )
+    ax.set_yticks(positions)
+    ax.set_yticklabels(labels)
+    ax.invert_yaxis()
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(_fmt_inr))
+    ax.set_xlabel("Amount (₹)")
+    ax.set_title(
+        f"Gold-only totals — Invested: {_fmt_inr(total_invested)}  ·  "
+        f"Current: {_fmt_inr(total_current)}  ·  "
+        f"P&L: {_fmt_inr(total_pnl)} ({total_return:+.1f}%)",
+        fontsize=9,
+        pad=8,
+    )
     ax.legend()
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
 
 
 # ---------------------------------------------------------------------------
@@ -1007,8 +1057,9 @@ def plot_winners_losers_panel(f30_rows: list) -> None:
     Args:
         f30_rows: List of (symbol, invested, cur_value, pnl, cap) tuples.
     """
-    winners = sorted([(r[0], r[3]) for r in f30_rows if r[3] >= 0], key=lambda x: x[1], reverse=True)
+    winners = sorted([(r[0], r[3]) for r in f30_rows if r[3] > 0], key=lambda x: x[1], reverse=True)
     losers  = sorted([(r[0], r[3]) for r in f30_rows if r[3] < 0],  key=lambda x: x[1])
+    breakeven = [r for r in f30_rows if r[3] == 0]
 
     strike_rate  = len(winners) / len(f30_rows) * 100 if f30_rows else 0
     total_profit = sum(p for _, p in winners)
@@ -1026,6 +1077,7 @@ def plot_winners_losers_panel(f30_rows: list) -> None:
         ("Total Stocks",  str(len(f30_rows))),
         ("Winners  ↑",    str(len(winners))),
         ("Losers   ↓",    str(len(losers))),
+        ("Breakeven",      str(len(breakeven))),
         ("Strike Rate",   f"{strike_rate:.1f}%"),
         ("Total Profit",  _fmt_inr(total_profit)),
         ("Total Loss",    _fmt_inr(total_loss)),
@@ -1185,8 +1237,9 @@ def plot_52w_range(eq_full_rows: list, title: str) -> None:
     """Chart 12: Normalised 52-week range chart — LTP shown as % position within range.
 
     Each bar spans 0 % (52W Low) to 100 % (52W High). The diamond marks the LTP
-    and the vertical bar marks the average buy price.  Sorted by LTP % position
-    (lowest first) to highlight the most beaten-down stocks at the top.
+    and the vertical bar marks the average buy price, pinned to the nearest end
+    when the average is outside the current 52-week range. Sorted by LTP %
+    position (lowest first) to highlight the most beaten-down stocks at the top.
 
     Args:
         eq_full_rows: List of dicts with keys Symbol, LTP, Avg, 52W High, 52W Low.
@@ -1209,7 +1262,7 @@ def plot_52w_range(eq_full_rows: list, title: str) -> None:
 
     for i, (sym, ltp, avg, lo, hi) in enumerate(valid):
         ltp_pct      = _pct(ltp, lo, hi)
-        avg_pct      = _pct(avg, lo, hi)
+        avg_pct      = max(0.0, min(100.0, _pct(avg, lo, hi)))
         pct_from_hi  = (ltp - hi) / hi * 100
         fill_color   = "#2ecc71" if ltp >= avg else "#e74c3c"
 
@@ -1240,14 +1293,14 @@ def plot_52w_range(eq_full_rows: list, title: str) -> None:
 
 
 def plot_annual_dividend(eq_full_rows: list, title: str) -> None:
-    """Chart 13: Estimated annual dividend income per F30 stock (Invested × DivYield%).
+    """Chart 13: Estimated annual dividend income per F30 stock.
 
     Args:
-        eq_full_rows: List of dicts with keys Symbol, Invested, DivYield%.
+        eq_full_rows: List of dicts with keys Symbol, Cur Value, DivYield%.
         title: Chart title string.
     """
     rows = [
-        (r["Symbol"], round(r["Invested"] * r.get("DivYield%", 0) / 100, 2))
+        (r["Symbol"], round(r["Cur Value"] * r.get("DivYield%", 0) / 100, 2))
         for r in eq_full_rows
         if r.get("DivYield%", 0) > 0
     ]
@@ -1441,26 +1494,28 @@ def plot_weighted_beta(eq_full_rows: list) -> None:
     """Chart 16: Weighted portfolio beta panel.
 
     Displays each F30 stock's beta alongside a summary showing the
-    portfolio-level weighted-average beta (weight = invested ₹).
+    portfolio-level weighted-average beta (weight = current market value).
     Stocks with beta > 1 are high-volatility (amplify market moves);
     beta < 1 dampens them.
 
     Args:
-        eq_full_rows: List of dicts with keys Symbol, Invested, Beta.
+        eq_full_rows: List of dicts with keys Symbol, Cur Value, Beta.
     """
-    valid = [(r["Symbol"], r["Invested"], r.get("Beta", 0))
+    valid = [(r["Symbol"], r["Cur Value"], r.get("Beta", 0))
              for r in eq_full_rows if r.get("Beta", 0) != 0]
     if not valid:
         return
 
-    total_invested = sum(r[1] for r in valid)
-    weighted_beta  = sum(r[1] * r[2] for r in valid) / total_invested if total_invested else 0.0
+    all_current = sum(r.get("Cur Value", 0) for r in eq_full_rows)
+    total_current = sum(r[1] for r in valid)
+    weighted_beta = sum(r[1] * r[2] for r in valid) / total_current if total_current else 0.0
+    beta_coverage = total_current / all_current * 100 if all_current else 0.0
 
     # Sort by beta descending
     valid.sort(key=lambda r: r[2], reverse=True)
     symbols = [r[0] for r in valid]
     betas   = [r[2] for r in valid]
-    weights = [r[1] / total_invested * 100 for r in valid]
+    weights = [r[1] / total_current * 100 if total_current else 0.0 for r in valid]
     colors  = ["#e74c3c" if b > 1.2 else "#f39c12" if b > 1.0 else "#2ecc71" for b in betas]
 
     fig, (ax_bar, ax_info) = plt.subplots(1, 2, figsize=(16, max(7, len(valid) * 0.45 + 1)),
@@ -1487,7 +1542,7 @@ def plot_weighted_beta(eq_full_rows: list) -> None:
     ax_bar.axvline(weighted_beta, color="#8e44ad", linewidth=1.5, linestyle="-",
                    label=f"Portfolio β = {weighted_beta:.2f}")
     ax_bar.set_xlim(left=left_lim, right=right_lim)
-    ax_bar.set_title("F30 Portfolio — Stock Betas (weight = invested ₹)",
+    ax_bar.set_title("F30 Portfolio — Stock Betas (weight = current value)",
                      fontsize=12, fontweight="bold", pad=10)
     ax_bar.set_xlabel("Beta")
     ax_bar.invert_yaxis()
@@ -1499,6 +1554,7 @@ def plot_weighted_beta(eq_full_rows: list) -> None:
     low_beta   = [(s, b) for s, _, b in valid if b < 0.8]
     lines = [
         ("Portfolio β",   f"{weighted_beta:.2f}"),
+        ("Beta coverage", f"{beta_coverage:.1f}%"),
         ("Market β",      "1.00"),
         ("High β (>1.2)", str(len(high_beta))),
         ("Low β (<0.8)",  str(len(low_beta))),
@@ -1563,19 +1619,20 @@ def plot_portfolio_insights(
     total_pct = (total_pnl / total_inv * 100) if total_inv else 0.0
 
     # F30 analysis
-    winners    = [r for r in f30_rows if r[3] >= 0]
+    winners    = [r for r in f30_rows if r[3] > 0]
     strike_rt  = len(winners) / len(f30_rows) * 100 if f30_rows else 0
     best       = max(f30_rows, key=lambda r: r[3]) if f30_rows else ("—", 0, 0, 0, "")
     worst      = min(f30_rows, key=lambda r: r[3]) if f30_rows else ("—", 0, 0, 0, "")
     top3_pct   = (
-        sum(r[1] for r in sorted(f30_rows, key=lambda r: r[1], reverse=True)[:3])
-        / f30_inv * 100
-    ) if f30_inv else 0
+        sum(r[2] for r in sorted(f30_rows, key=lambda r: r[2], reverse=True)[:3])
+        / f30_cur * 100
+    ) if f30_cur else 0
 
     # Portfolio beta
-    bv         = [(r["Invested"], r.get("Beta", 0)) for r in f30_full if r.get("Beta", 0) != 0]
-    b_inv_tot  = sum(x[0] for x in bv)
-    w_beta     = sum(x[0] * x[1] for x in bv) / b_inv_tot if b_inv_tot else 0.0
+    bv         = [(r["Cur Value"], r.get("Beta", 0)) for r in f30_full if r.get("Beta", 0) != 0]
+    b_cur_tot  = sum(x[0] for x in bv)
+    w_beta     = sum(x[0] * x[1] for x in bv) / b_cur_tot if b_cur_tot else 0.0
+    beta_coverage = b_cur_tot / f30_cur * 100 if f30_cur else 0.0
     high_b_cnt = sum(1 for _, b in bv if b > 1.2)
     neg_b_cnt  = sum(1 for _, b in bv if b < 0)
 
@@ -1707,9 +1764,9 @@ def plot_portfolio_insights(
          "#27ae60" if strike_rt >= 50 else "#e74c3c"),
         (f"Best: {best[0]}  ({_s(best[3])}\u20b9{best[3]/1e3:.1f}K)   \u00b7   Worst: {worst[0]}  (\u20b9{worst[3]/1e3:.1f}K)",
          "#2c3e50"),
-        (f"Top-3 holdings = {top3_pct:.0f}% of F30 weight  \u00b7  {conc_note}",
+        (f"Top-3 holdings = {top3_pct:.0f}% of current F30 value  \u00b7  {conc_note}",
          "#e67e22" if top3_pct > 40 else "#27ae60"),
-        (f"Portfolio \u03b2 = {w_beta:.2f}  \u00b7  {beta_desc}",
+        (f"Portfolio \u03b2 = {w_beta:.2f}  \u00b7  {beta_coverage:.0f}% current-value coverage  \u00b7  {beta_desc}",
          "#27ae60" if w_beta < 0.9 else "#f39c12" if w_beta < 1.1 else "#e74c3c"),
         (f"{high_b_cnt} high-\u03b2 stocks (>1.2)  \u00b7  {neg_b_cnt} negative-\u03b2 stocks hedge downside",
          "#8e44ad"),
@@ -1926,7 +1983,7 @@ def visualize_portfolio(
             symbol    = row["Symbol"]
             invested  = float(row["Invested"])   if row.get("Invested")   else 0.0
             cur_value = float(row["Cur Value"])  if row.get("Cur Value")  else 0.0
-            pnl       = float(row["PnL"])        if row.get("PnL")        else 0.0
+            pnl       = round(cur_value - invested, 2)
             cap       = row.get("Cap") or "Unknown"
             ltp       = float(row["LTP"])        if row.get("LTP")        else 0.0
             avg       = float(row["Avg"])        if row.get("Avg")        else 0.0
@@ -1961,8 +2018,9 @@ def visualize_portfolio(
     # Chart 3 — Invested vs Current Value per F30 stock
     plot_invested_vs_current(f30_rows, "F30 Portfolio — Invested vs Current Value")
 
-    # Chart 4 — High-level overview: F30 vs Excluded
-    plot_summary_overview(f30_rows, excluded_rows)
+    # Chart 4 — Gold ETF holdings only
+    gold_rows = [row for row in excluded_rows if row[0] in GOLD_ETF]
+    plot_gold_etf_overview(gold_rows)
 
     # Chart 5 — Totals summary table
     plot_totals_table(f30_rows, excluded_rows)
