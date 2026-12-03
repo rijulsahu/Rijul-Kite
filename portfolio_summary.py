@@ -425,11 +425,8 @@ def plot_allocation_bar(rows: list, title: str) -> None:
     x_max = max(70_000.0, max(invested) * 1.18, target_per_stock * 1.40)
     ax.set_xlim(0, x_max)
 
-    # Nudge marker slightly right so labels (e.g., TVSMOTOR) don't overlap.
-    target_line_x = min(
-        target_per_stock + x_max * ALLOCATION_TARGET_LINE_SHIFT_PCT,
-        x_max * 0.98,
-    )
+    # Keep the marker at the exact equal-weight target on the amount axis.
+    target_line_x = target_per_stock
 
     # Equal-weight target marker
     ax.axvline(target_line_x, color="#34495e", linestyle="--", linewidth=1.0,
