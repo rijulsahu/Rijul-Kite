@@ -9,7 +9,9 @@ A personal portfolio tracker built on top of the [Zerodha Kite Connect API](http
 - **Equity holdings** — quantity, average cost, current value, P&L, day change, cap category, sector, PE, dividend yield, beta, alpha
 - **Mutual fund holdings** — NAV, current value, P&L, AMFI fund category
 - **SIP tracker** — active SIP details
-- **Portfolio PDF summary** — P&L bar charts, allocation charts, MF breakdowns, colour-coded tables
+- **Portfolio PDF summary** — P&L bar charts, allocation charts, MF breakdowns,
+  colour-coded tables, and a gold-only page-four chart comparing invested vs
+  current value per ETF with return percentages
 - **Session caching** — Kite access tokens are cached locally and reused until the 6 AM IST daily expiry; no repeated browser logins
 
 ---
