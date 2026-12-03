@@ -9,9 +9,11 @@ A personal portfolio tracker built on top of the [Zerodha Kite Connect API](http
 - **Equity holdings** — quantity, average cost, current value, P&L, day change, cap category, sector, PE, dividend yield, beta, alpha
 - **Mutual fund holdings** — NAV, current value, P&L, AMFI fund category
 - **SIP tracker** — active SIP details
-- **Portfolio PDF summary** — P&L bar charts, allocation charts, MF breakdowns,
-  colour-coded tables, and a gold-only page-four chart comparing invested vs
-  current value per ETF with return percentages
+- **Portfolio PDF summary** — the first nine pages keep all Finology 30 equity
+  analysis together; Gold ETFs are reported separately on page 10; page 14
+  shows each AMFI mutual fund category (Large Cap, Mid Cap, Small Cap, Flexi
+  Cap, etc.) as a percentage of total mutual fund current value, with invested
+  amount, current value, and category return; the executive summary stays last
 - **Session caching** — Kite access tokens are cached locally and reused until the 6 AM IST daily expiry; no repeated browser logins
 
 ---
@@ -68,7 +70,10 @@ Outputs to `output/equity.csv`, `output/mf.csv`, `output/sip.csv`.
 uv run portfolio_summary.py
 ```
 
-Reads `output/equity.csv` and `output/mf.csv` and produces a multi-page PDF with charts and tables.
+Reads `output/equity.csv`, `output/mf.csv`, and optional `output/sip.csv` and
+produces a multi-page PDF. The report is ordered as F30 equity analysis,
+separate Gold ETF/equity and full-portfolio pages, mutual fund analysis, the
+optional SIP dashboard, and a final executive summary.
 
 ### Run individual modules
 

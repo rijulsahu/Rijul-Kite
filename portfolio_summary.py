@@ -8,26 +8,30 @@ Reads ``output/equity.csv`` and ``output/mf.csv`` (produced by ``equity.py``
 and ``mf.py`` respectively), categorises holdings, prints console summaries,
 and renders a multi-page PDF report containing the following charts and tables:
 
-Equity charts (F30 portfolio):
+F30 equity charts (pages 1–9):
     1. Horizontal P&L bar chart — profit (green) / loss (red) per stock.
     2. Allocation bar chart — invested amount vs equal-weight target with
        colour-coded distance indicators and a right-side summary panel.
     3. Grouped bar chart — Invested vs Current Value per stock.
-    4. Gold ETF overview — invested vs current value and return per ETF.
-    5. Colour-coded equity details table — all stocks with P&L cells.
-    9. Winners & Losers panel — strike rate stats + top-5 winners/losers.
-    10. Cap-tier grouped bar — Large / Mid / Small invested vs current value.
-    11. Sector allocation pie — F30 invested amount by GICS sector.
-    12. 52-week range chart — LTP as % position within the 52-week band.
-    13. Estimated annual dividend income bar.
-    16. Weighted portfolio beta bar with summary panel.
+    4. Winners & Losers panel — strike rate stats + top-5 winners/losers.
+    5. Cap-tier grouped bar — Large / Mid / Small invested vs current value.
+    6. Sector allocation pie — F30 invested amount by GICS sector.
+    7. 52-week range chart — LTP as % position within the 52-week band.
+    8. Estimated annual dividend income bar.
+    9. Weighted portfolio beta bar with summary panel.
 
-Mutual fund charts:
-    6. MF gain bar — absolute gain (₹) per fund with % annotation.
-    7. MF category grouped bar — Invested vs Current Value by category.
-    8. MF details table — all funds grouped by AMFI category.
-    14. Full-portfolio asset allocation pie (equity + MF + gold + smallcases).
-    15. SIP dashboard table.
+Other portfolio charts (pages 10–12):
+    10. Gold ETF overview — invested vs current value and return per ETF.
+    11. Colour-coded equity details table — F30 and non-F30 holdings.
+    12. Full-portfolio asset allocation pie (equity + MF + gold + smallcases).
+
+Mutual fund charts (pages 13–17 when SIP data is available):
+    13. MF gain bar — absolute gain (₹) per fund with % annotation.
+    14. MF category allocation donut — each AMFI category as a percentage of
+        total mutual fund current value, with invested/current values and return.
+    15. MF category grouped bar — Invested vs Current Value by category.
+    16. MF details table — all funds grouped by AMFI category.
+    17. SIP dashboard table.
 
 Final page:
     - Executive-summary Portfolio Insights sheet with metric cards, key
@@ -335,7 +339,7 @@ def _short_fund_name(name: str) -> str:
 
 
 def plot_pnl_bar(rows: list, title: str) -> None:
-    """Horizontal bar chart showing P&L per stock (green = profit, red = loss).
+    """Page 1: Horizontal F30 P&L bar (green = profit, red = loss).
 
     Args:
         rows: List of (symbol, invested, cur_value, pnl) tuples.
@@ -376,7 +380,7 @@ def plot_pnl_bar(rows: list, title: str) -> None:
 
 
 def plot_allocation_bar(rows: list, title: str) -> None:
-    """Chart 2: Insights-style bar chart of allocation by invested amount.
+    """Page 2: Insights-style F30 allocation bar by invested amount.
 
     Shows each stock's invested amount against equal-weight target thresholds,
     plus a right-side summary block and colour guide.
@@ -531,7 +535,7 @@ def plot_allocation_bar(rows: list, title: str) -> None:
 
 
 def plot_invested_vs_current(rows: list, title: str) -> None:
-    """Connected-dot chart comparing Invested vs Current Value per stock.
+    """Page 3: Connected-dot chart comparing F30 invested and current values.
 
     This is a less cluttered alternative to grouped bars: each row shows
     Invested and Current Value as two points connected by a thin line.
@@ -606,7 +610,7 @@ def plot_invested_vs_current(rows: list, title: str) -> None:
 
 
 def plot_totals_table(f30_rows: list, excluded_rows: list) -> None:
-    """Render a full detail + summary table for F30 and Excluded sections.
+    """Page 11: Render equity details for F30 and excluded sections.
 
     Each section lists its individual stocks followed by a section-total row.
     A Grand Total row appears at the bottom.  P&L cells are colour-coded
@@ -773,7 +777,7 @@ def plot_totals_table(f30_rows: list, excluded_rows: list) -> None:
 
 
 def plot_gold_etf_overview(gold_rows: list) -> None:
-    """Chart 4: Compare invested and current values for each gold ETF.
+    """Page 10: Compare invested and current values for each gold ETF.
 
     Args:
         gold_rows: Gold ETF rows as (symbol, invested, current value, P&L, ...).
@@ -835,7 +839,7 @@ def plot_gold_etf_overview(gold_rows: list) -> None:
 # ---------------------------------------------------------------------------
 
 def plot_mf_gain_bar(mf_rows: list, title: str) -> None:
-    """Chart 6: Horizontal bar showing absolute Gain (₹) per fund, annotated with Gain %.
+    """Page 13: Show absolute gain per mutual fund with gain percentages.
 
     Sorted by absolute gain descending so the best-performing fund appears at the top.
 
@@ -877,8 +881,144 @@ def plot_mf_gain_bar(mf_rows: list, title: str) -> None:
     fig.tight_layout()
 
 
+def plot_mf_category_allocation(mf_rows: list) -> None:
+    """Page 14: Show each AMFI category's share of mutual fund current value.
+
+    The donut visualises current-value allocation within mutual funds only.
+    The adjacent table gives each category's allocation percentage, invested
+    amount, current value, and return.
+
+    Args:
+        mf_rows: List of (fund, qty, avg, nav, invested, cur_value, gain,
+                 gain_pct, category) tuples.
+    """
+    category_totals: dict[str, list[float]] = {}
+    for row in mf_rows:
+        category = row[8].split(" - ", 1)[-1] if " - " in row[8] else row[8]
+        category_totals.setdefault(category, [0.0, 0.0])
+        category_totals[category][0] += row[4]
+        category_totals[category][1] += row[5]
+
+    categories = sorted(
+        category_totals,
+        key=lambda category: category_totals[category][1],
+        reverse=True,
+    )
+    current_values = [category_totals[category][1] for category in categories]
+    total_current = sum(current_values)
+
+    fig, (ax_chart, ax_table) = plt.subplots(
+        1,
+        2,
+        figsize=(15, max(7, len(categories) * 0.52 + 2.5)),
+        gridspec_kw={"width_ratios": [1.05, 1.65]},
+    )
+    fig.suptitle(
+        "Mutual Fund Portfolio — Detailed Category Allocation",
+        fontsize=14,
+        fontweight="bold",
+    )
+
+    if not categories or total_current <= 0:
+        ax_chart.text(
+            0.5,
+            0.5,
+            "No mutual fund current value available",
+            ha="center",
+            va="center",
+            transform=ax_chart.transAxes,
+        )
+        ax_chart.set_axis_off()
+        ax_table.set_axis_off()
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        return
+
+    color_map = plt.get_cmap("tab20")
+    colors = [color_map(index % color_map.N) for index in range(len(categories))]
+    _, _, percentage_labels = ax_chart.pie(
+        current_values,
+        labels=None,
+        colors=colors,
+        startangle=90,
+        counterclock=False,
+        autopct=lambda pct: f"{pct:.1f}%" if pct >= 2 else "",
+        pctdistance=0.78,
+        wedgeprops={"width": 0.42, "edgecolor": "white", "linewidth": 1.0},
+    )
+    for label in percentage_labels:
+        label.set_fontsize(9)
+        label.set_fontweight("bold")
+
+    ax_chart.text(
+        0,
+        0,
+        f"Total MF\nCurrent Value\n{_fmt_inr(total_current)}",
+        ha="center",
+        va="center",
+        fontsize=11,
+        fontweight="bold",
+        color="#2c3e50",
+    )
+    ax_chart.set_title("Share of MF Current Value", fontsize=11, pad=12)
+
+    table_rows = []
+    for category in categories:
+        invested, current = category_totals[category]
+        allocation_pct = current / total_current * 100
+        return_pct = (current - invested) / invested * 100 if invested else 0.0
+        table_rows.append([
+            category,
+            f"{allocation_pct:.1f}%",
+            f"{invested:,.0f}",
+            f"{current:,.0f}",
+            f"{return_pct:+.1f}%",
+        ])
+
+    ax_table.axis("off")
+    table = ax_table.table(
+        cellText=table_rows,
+        colLabels=["AMFI Category", "Allocation", "Invested (₹)", "Current (₹)", "Return"],
+        cellLoc="right",
+        colLoc="center",
+        loc="center",
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(9)
+    table.auto_set_column_width(col=list(range(5)))
+    table.scale(1, 1.65)
+
+    for column in range(5):
+        table[(0, column)].set_facecolor("#2c3e50")
+        table[(0, column)].set_text_props(color="white", fontweight="bold")
+
+    for row_index, color in enumerate(colors, start=1):
+        table[(row_index, 0)].set_facecolor(color)
+        table[(row_index, 0)].set_text_props(
+            color="white" if sum(color[:3]) < 1.7 else "#17202a",
+            fontweight="bold",
+            ha="left",
+        )
+        table[(row_index, 1)].set_text_props(fontweight="bold")
+        return_value = category_totals[categories[row_index - 1]]
+        return_pct = (
+            (return_value[1] - return_value[0]) / return_value[0] * 100
+            if return_value[0]
+            else 0.0
+        )
+        table[(row_index, 4)].set_facecolor(
+            "#d5f5e3" if return_pct >= 0 else "#fadbd8"
+        )
+
+    ax_table.set_title(
+        "Category details (allocation uses current value)",
+        fontsize=11,
+        pad=12,
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+
+
 def plot_mf_category_breakdown(mf_rows: list, title: str) -> None:
-    """Chart 7: Grouped bar showing Invested vs Current Value per MF category.
+    """Page 15: Compare invested and current values per MF category.
 
     Bars are annotated with category-level gain % above the Current Value bar.
 
@@ -929,7 +1069,7 @@ def plot_mf_category_breakdown(mf_rows: list, title: str) -> None:
 
 
 def plot_mf_table(mf_rows: list) -> None:
-    """Chart 8: Detailed MF table grouped by fund category with colour-coded gain cells.
+    """Page 16: Show MF details grouped by category with coloured gain cells.
 
     Each category section lists its funds followed by a subtotal row.
     A Grand Total row appears at the bottom.
@@ -1048,11 +1188,11 @@ def plot_mf_table(mf_rows: list) -> None:
 
 
 # ---------------------------------------------------------------------------
-# New insight chart functions (Charts 9–15)
+# F30 insight chart functions
 # ---------------------------------------------------------------------------
 
 def plot_winners_losers_panel(f30_rows: list) -> None:
-    """Chart 9: Strike rate stats panel + top-5 winners and top-5 losers bars.
+    """Page 4: Show F30 strike-rate stats and top winners and losers.
 
     Args:
         f30_rows: List of (symbol, invested, cur_value, pnl, cap) tuples.
@@ -1160,7 +1300,7 @@ def plot_winners_losers_panel(f30_rows: list) -> None:
 
 
 def plot_cap_tier_bar(f30_rows: list, title: str) -> None:
-    """Chart 10: Grouped bar comparing Invested vs Current Value by market cap tier.
+    """Page 5: Compare F30 invested and current values by market-cap tier.
 
     Args:
         f30_rows: List of (symbol, invested, cur_value, pnl, cap) tuples.
@@ -1200,7 +1340,7 @@ def plot_cap_tier_bar(f30_rows: list, title: str) -> None:
 
 
 def plot_sector_pie(eq_full_rows: list, title: str) -> None:
-    """Chart 11: Pie chart of F30 portfolio allocation by GICS sector (invested ₹).
+    """Page 6: Show F30 invested allocation by GICS sector.
 
     Args:
         eq_full_rows: List of dicts with keys Symbol, Invested, Sector.
@@ -1234,7 +1374,7 @@ def plot_sector_pie(eq_full_rows: list, title: str) -> None:
 
 
 def plot_52w_range(eq_full_rows: list, title: str) -> None:
-    """Chart 12: Normalised 52-week range chart — LTP shown as % position within range.
+    """Page 7: Show each F30 stock's position in its 52-week range.
 
     Each bar spans 0 % (52W Low) to 100 % (52W High). The diamond marks the LTP
     and the vertical bar marks the average buy price, pinned to the nearest end
@@ -1293,7 +1433,7 @@ def plot_52w_range(eq_full_rows: list, title: str) -> None:
 
 
 def plot_annual_dividend(eq_full_rows: list, title: str) -> None:
-    """Chart 13: Estimated annual dividend income per F30 stock.
+    """Page 8: Show estimated annual dividend income per F30 stock.
 
     Args:
         eq_full_rows: List of dicts with keys Symbol, Cur Value, DivYield%.
@@ -1329,7 +1469,7 @@ def plot_annual_dividend(eq_full_rows: list, title: str) -> None:
 
 
 def plot_asset_allocation_overview(f30_rows: list, excluded_rows: list, mf_rows: list) -> None:
-    """Chart 14: Full-portfolio asset allocation pie across all asset classes.
+    """Page 12: Show full-portfolio invested allocation across asset classes.
 
     Groups investments into: F30 Equity, Gold ETFs, Smallcases, Other Equity,
     MF Equity, MF Index Funds, MF Debt, and MF Other.
@@ -1417,7 +1557,7 @@ def plot_asset_allocation_overview(f30_rows: list, excluded_rows: list, mf_rows:
 
 
 def plot_sip_dashboard(sip_rows: list) -> None:
-    """Chart 15: Table chart showing all SIPs with key details.
+    """Page 17: Show all SIPs with their key details.
 
     Args:
         sip_rows: List of dicts with keys Fund, Amount, Frequency, Completed,
@@ -1491,7 +1631,7 @@ def plot_sip_dashboard(sip_rows: list) -> None:
 
 
 def plot_weighted_beta(eq_full_rows: list) -> None:
-    """Chart 16: Weighted portfolio beta panel.
+    """Page 9: Show F30 weighted portfolio beta and stock-level betas.
 
     Displays each F30 stock's beta alongside a summary showing the
     portfolio-level weighted-average beta (weight = current market value).
@@ -2009,42 +2149,19 @@ def visualize_portfolio(
     # F30-only extended rows (for sector/52W/dividend charts)
     f30_full = [r for r in eq_full_rows if not r["_excluded"]]
 
-    # Chart 1 — F30 P&L per stock
+    # Pages 1–9 — F30 equity analysis
     plot_pnl_bar(f30_rows, "F30 Portfolio — P&L per Stock")
-
-    # Chart 2 — F30 allocation by invested amount
     plot_allocation_bar(f30_rows, "F30 Portfolio — Allocation by Invested Amount")
-
-    # Chart 3 — Invested vs Current Value per F30 stock
     plot_invested_vs_current(f30_rows, "F30 Portfolio — Invested vs Current Value")
-
-    # Chart 4 — Gold ETF holdings only
-    gold_rows = [row for row in excluded_rows if row[0] in GOLD_ETF]
-    plot_gold_etf_overview(gold_rows)
-
-    # Chart 5 — Totals summary table
-    plot_totals_table(f30_rows, excluded_rows)
-
-    # Chart 9 — Winners & Losers analysis
     plot_winners_losers_panel(f30_rows)
-
-    # Chart 10 — Cap tier breakdown (Large / Mid / Small)
     plot_cap_tier_bar(f30_rows, "F30 Portfolio — Invested vs Current Value by Cap Tier")
-
-    # Chart 11 — Sector allocation pie (F30 stocks only)
     plot_sector_pie(f30_full, "F30 Portfolio — Sector Allocation by Invested Amount")
-
-    # Chart 12 — 52-week range chart (F30 stocks only)
     plot_52w_range(f30_full, "F30 Portfolio — 52-Week Price Range  (◆ LTP  |  ▌ Avg Cost)")
-
-    # Chart 13 — Estimated annual dividend income (F30 stocks only)
     plot_annual_dividend(f30_full, "F30 Portfolio — Estimated Annual Dividend Income")
-
-    # Chart 16 — Weighted portfolio beta (F30 stocks only)
     plot_weighted_beta(f30_full)
 
     # -----------------------------------------------------------------------
-    # Mutual fund charts
+    # Other portfolio and mutual fund data
     # -----------------------------------------------------------------------
     mf_rows: list = []
     with open(mf_csv_path, newline="", encoding="utf-8") as f:
@@ -2062,19 +2179,23 @@ def visualize_portfolio(
                 row.get("Category") or "Unknown",
             ))
 
-    # Chart 14 — Full portfolio asset allocation overview (equity + MF + gold)
+    # Page 10 — Gold ETFs are separate from the F30 portfolio
+    gold_rows = [row for row in excluded_rows if row[0] in GOLD_ETF]
+    plot_gold_etf_overview(gold_rows)
+
+    # Page 11 — Equity details, including separately identified non-F30 holdings
+    plot_totals_table(f30_rows, excluded_rows)
+
+    # Page 12 — Full portfolio asset allocation
     plot_asset_allocation_overview(f30_rows, excluded_rows, mf_rows)
 
-    # Chart 6 — MF gain per fund
+    # Pages 13–16 — Mutual fund analysis
     plot_mf_gain_bar(mf_rows, "Mutual Fund Portfolio — Gain per Fund")
-
-    # Chart 7 — MF category breakdown
+    plot_mf_category_allocation(mf_rows)
     plot_mf_category_breakdown(mf_rows, "Mutual Fund Portfolio — Invested vs Current Value by Category")
-
-    # Chart 8 — MF detailed table
     plot_mf_table(mf_rows)
 
-    # Chart 15 — SIP dashboard (only if sip.csv exists)
+    # Page 17 — SIP dashboard (only if sip.csv exists)
     sip_rows: list = []
     if os.path.exists(sip_csv_path):
         with open(sip_csv_path, newline="", encoding="utf-8") as f:
