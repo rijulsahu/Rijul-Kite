@@ -421,8 +421,8 @@ def plot_allocation_bar(rows: list, title: str) -> None:
     gap_to_target = [target_per_stock - v for v in invested]
 
     bars = ax.barh(symbols, invested, color=colors, edgecolor="white", linewidth=0.5)
-    # Keep the axis compact at ₹50K as requested for readability.
-    x_max = 70_000.0
+    # Keep a compact minimum while leaving room for holdings, target and labels.
+    x_max = max(70_000.0, max(invested) * 1.18, target_per_stock * 1.40)
     ax.set_xlim(0, x_max)
 
     # Nudge marker slightly right so labels (e.g., TVSMOTOR) don't overlap.
