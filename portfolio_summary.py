@@ -568,7 +568,7 @@ def plot_invested_vs_current(rows: list, title: str) -> None:
     x_span = (x_max - x_min) or 1
     x_max_plot = max(
         INVESTED_VS_CURRENT_XMAX,
-        max(max(invested), max(cur_value)) * 1.12,
+        x_max * 1.12,
     )
     ax.set_xlim(0, x_max_plot)
     x_off = x_span * 0.012
